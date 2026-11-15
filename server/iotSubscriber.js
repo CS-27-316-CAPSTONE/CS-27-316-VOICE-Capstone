@@ -68,8 +68,21 @@ async function handleStatusMessage(topic, payloadBuffer) {
             );
 
             if (devices.length === 0) {
-                console.error(`iotSubscriber: no device found for device_code ${device_code}.`);
-                return;
+                // In production devices are always pre-registered by the fleet-provisioning
+                // Lambda before they ever connect, so this branch never fires there.
+                // In local dev (AUTO_REGISTER_DEVICES=true) the dev Lambda has no access
+                // to localhost, so it skips the backend call — the device row is created
+                // here on the Pi's first online heartbeat instead.
+                if (status === 'online' && process.env.AUTO_REGISTER_DEVICES === 'true') {
+                    await connection.query(
+                        'INSERT INTO devices (id, device_code, is_active) VALUES (UUID(), ?, TRUE)',
+                        [device_code]
+                    );
+                    console.log(`iotSubscriber: auto-registered new device ${device_code} (AUTO_REGISTER_DEVICES=true).`);
+                } else {
+                    console.error(`iotSubscriber: no device found for device_code ${device_code}.`);
+                    return;
+                }
             }
 
            if (status === 'online') {

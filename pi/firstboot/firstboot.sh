@@ -156,6 +156,27 @@ install -o "$USER_NAME" -g "$USER_NAME" -m 644 "$STAGE/certs/AmazonRootCA1.pem" 
 install -o "$USER_NAME" -g "$USER_NAME" -m 644 "$STAGE/certs/claim/claim.cert.pem"  "$USER_HOME/certs/claim/claim.cert.pem"
 install -o "$USER_NAME" -g "$USER_NAME" -m 600 "$STAGE/certs/claim/claim.private.key" "$USER_HOME/certs/claim/claim.private.key"
 
+# 4b. Override claim certs and IoT endpoint from the boot partition if present.
+#     This lets teammates with their own AWS account flash the standard golden
+#     image and configure it for their account by dropping 3 files on the SD
+#     card in Finder — no image rebuild needed. See DEV_PI_SETUP.md.
+#     Production images never have a nicu-certs/ folder so this block is a
+#     complete no-op there.
+BOOT_CERTS=/boot/firmware/nicu-certs
+[ -d "$BOOT_CERTS" ] || BOOT_CERTS=/boot/nicu-certs
+if [ -f "$BOOT_CERTS/claim.cert.pem" ] && [ -f "$BOOT_CERTS/claim.private.key" ]; then
+    echo "Boot-partition claim certs found — overriding baked-in certs (dev setup)."
+    install -o "$USER_NAME" -g "$USER_NAME" -m 644 "$BOOT_CERTS/claim.cert.pem"    "$USER_HOME/certs/claim/claim.cert.pem"
+    install -o "$USER_NAME" -g "$USER_NAME" -m 600 "$BOOT_CERTS/claim.private.key"  "$USER_HOME/certs/claim/claim.private.key"
+fi
+if [ -f "$BOOT_CERTS/endpoint.txt" ]; then
+    ENDPOINT="$(tr -d '[:space:]' < "$BOOT_CERTS/endpoint.txt")"
+    if [ -n "$ENDPOINT" ]; then
+        echo "Boot-partition IoT endpoint found: $ENDPOINT"
+        sed -i "s|IOT_ENDPOINT = .*|IOT_ENDPOINT = \"$ENDPOINT\"|" "$USER_HOME/provisioning_config.py"
+    fi
+fi
+
 # 5. Install the user services and enable them WITHOUT needing the user's systemd
 #    manager to be running yet: symlink into default.target.wants directly, and
 #    enable lingering so the manager starts at boot and brings them up.
